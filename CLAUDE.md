@@ -7,22 +7,26 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ①「HP・名刺・ロゴ」のうち、コーポレートサイト（1ページLP）のフロントエンドを作成済み。
 ビルド工程のない**静的サイト**（HTML/CSS/最小限のJS）。
 
-## site/（コーポレートサイト LP）
+## ファイル構成（コーポレートサイト LP）
 
-- `site/index.html` … 1ページLP本体（ヒーロー／事業内容／会社概要／お問い合わせ）
-- `site/styles.css` … スタイル。グリーン基調、`:root` のCSS変数で配色を一括管理。`@media (max-width: 768px)` でレスポンシブ。
-- `site/script.js` … モバイルナビ開閉と年号自動更新のみ。
+- `index.html` … 1ページLP本体（ヒーロー／事業内容／会社概要／お問い合わせフォーム）
+- `styles.css` … スタイル。グリーン基調、`:root` のCSS変数で配色を一括管理。`@media (max-width: 768px)` でレスポンシブ。
+- `script.js` … モバイルナビ開閉・年号自動更新・Supabase フォーム送信。
+- `supabase-config.js` … Supabase の接続情報（URL・anon キー）。公開リポジトリ可（anon/publishable キーのため）。
+- `setup.sql` … Supabase の `contact_submissions` テーブル作成SQL（実行済み）。
 
 ### 表示・確認方法
-- `site/index.html` をブラウザで直接開く（相対パス参照のみなので file:// で動く）。
-- ローカルサーバーで確認する場合（要 Python か Node のインストール。現環境は未インストール）:
-  - Python: `python -m http.server 8080 --directory site`
-  - Node: `npx serve site`
-- `.claude/launch.json` は Python での配信設定。実行可能な Python/Node が入れば preview で起動できる。
+- `index.html` をブラウザで直接開く（file:// で動く）。
+- ローカルサーバーが必要な場合（要 Python か Node のインストール。現環境は未インストール）:
+  - Python: `python -m http.server 8080`
+  - Node: `npx serve .`
+
+### デプロイ先
+- **Vercel**：GitHub リポジトリ `maomidorimushi/tesuto` の `master` ブランチに push すると自動デプロイ。
 
 ### 注意：未確定プレースホルダー
-社名・キャッチコピー・事業内容・会社概要・連絡先・OGP画像URL・独自ドメインは仮の値。
-HTML内の `<!-- ▼ ...（要確認） -->` コメント箇所と `example.com` / `000-0000` / `○○` を確定値に差し替えること（要件書 `要件定義書_MVP_HP名刺ロゴ.md` の「12. 未確定事項」と対応）。
+住所・代表者・設立・連絡先・OGP画像URL・独自ドメインは仮の値。
+`example.com` / `000-0000` / `○○` を確定値に差し替えること（要件書 `要件定義書_MVP_HP名刺ロゴ.md` の「12. 未確定事項」と対応）。
 
 ## プロジェクトの背景（みどりむし社）
 
