@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>財務ダッシュボード — みどりむし</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --green-900: #1b4332;
+      --green-700: #2e8b57;
+      --green-500: #40a96b;
+      --green-200: #a8e6a3;
+      --green-50:  #eef7f0;
+      --ink:       #1f2a24;
+      --ink-soft:  #4a5a52;
+      --line:      #dce7e0;
+      --white:     #ffffff;
+      --red:       #e55a5a;
+      --blue:      #5b8dd9;
+      --bg:        #f4f7f5;
+      --radius:    12px;
+      --shadow:    0 2px 12px rgba(27,67,50,0.08);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","Meiryo",system-ui,sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── PIN LOCK ────────────────────────────────────── */
+    #pin-screen {
+      position: fixed; inset: 0; z-index: 9999;
+      background: var(--green-900);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 24px;
+    }
+    #pin-screen.hidden { display: none; }
+    #pin-screen .logo { color: var(--green-200); font-size: 1.1rem; font-weight: 700; letter-spacing: .05em; }
+    #pin-screen h2 { color: var(--white); font-size: 1.1rem; font-weight: 500; }
+    #pin-form { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    #pin-input {
+      width: 180px; padding: 12px 16px; font-size: 1.5rem; letter-spacing: .4em;
+      text-align: center; border: 2px solid var(--green-500); border-radius: 8px;
+      background: rgba(255,255,255,.08); color: var(--white);
+      outline: none;
+    }
+    #pin-input::placeholder { color: rgba(255,255,255,.3); letter-spacing: .1em; font-size: 1rem; }
+    #pin-error { color: var(--red); font-size: .85rem; min-height: 20px; }
+    #pin-submit {
+      padding: 10px 32px; background: var(--green-500); color: white;
+      border: none; border-radius: 8px; font-size: 1rem; cursor: pointer;
+      font-weight: 600; transition: background .2s;
+    }
+    #pin-submit:hover { background: var(--green-700); }
+    #pin-hint { color: rgba(255,255,255,.4); font-size: .78rem; }
+
+    /* ── HEADER ──────────────────────────────────────── */
+    .dash-header {
+      background: var(--green-900);
+      padding: 0 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      height: 60px; gap: 16px;
+    }
+    .dash-logo { color: var(--green-200); font-weight: 700; font-size: .95rem; white-space: nowrap; }
+    .dash-title { color: var(--white); font-size: 1rem; font-weight: 600; }
+    .dash-meta {
+      display: flex; align-items: center; gap: 12px;
+      color: rgba(255,255,255,.6); font-size: .78rem; white-space: nowrap;
+    }
+    #mock-badge {
+      background: #f59e0b; color: #1f2a24;
+      padding: 2px 8px; border-radius: 4px; font-size: .72rem; font-weight: 700;
+      display: none;
+    }
+    #mock-badge.visible { display: inline-block; }
+    .refresh-btn {
+      background: transparent; border: 1px solid rgba(255,255,255,.3);
+      color: rgba(255,255,255,.8); padding: 5px 12px; border-radius: 6px;
+      cursor: pointer; font-size: .8rem; transition: all .2s;
+    }
+    .refresh-btn:hover { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.6); }
+
+    /* ── LAYOUT ──────────────────────────────────────── */
+    .dash-body { max-width: 1280px; margin: 0 auto; padding: 24px 20px; }
+
+    /* ── KPI CARDS ───────────────────────────────────── */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px; margin-bottom: 20px;
+    }
+    .kpi-card {
+      background: var(--white); border-radius: var(--radius);
+      padding: 20px 24px; box-shadow: var(--shadow);
+      border-left: 4px solid var(--line);
+    }
+    .kpi-card.revenue  { border-color: var(--green-700); }
+    .kpi-card.expenses { border-color: var(--red); }
+    .kpi-card.profit   { border-color: var(--blue); }
+    .kpi-label { font-size: .78rem; color: var(--ink-soft); font-weight: 600;
+                 text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+    .kpi-value { font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; margin-bottom: 6px; }
+    .kpi-card.revenue  .kpi-value { color: var(--green-700); }
+    .kpi-card.expenses .kpi-value { color: var(--red); }
+    .kpi-card.profit   .kpi-value { color: var(--blue); }
+    .kpi-delta { font-size: .82rem; color: var(--ink-soft); display: flex; align-items: center; gap: 4px; }
+    .delta-up   { color: var(--green-700); }
+    .delta-down { color: var(--red); }
+
+    /* ── CHART CARDS ─────────────────────────────────── */
+    .chart-row { display: grid; gap: 16px; margin-bottom: 16px; }
+    .chart-row.full  { grid-template-columns: 1fr; }
+    .chart-row.half  { grid-template-columns: 1fr 1fr; }
+    .chart-card {
+      background: var(--white); border-radius: var(--radius);
+      padding: 20px 24px; box-shadow: var(--shadow);
+    }
+    .chart-card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .chart-card-title { font-size: .9rem; font-weight: 700; color: var(--ink); }
+    .chart-card-sub   { font-size: .75rem; color: var(--ink-soft); }
+    .chart-wrap { position: relative; }
+    .chart-wrap.tall  { height: 280px; }
+    .chart-wrap.short { height: 220px; }
+
+    /* ── SKELETON LOADING ────────────────────────────── */
+    .skeleton {
+      background: linear-gradient(90deg, var(--line) 25%, var(--green-50) 50%, var(--line) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.4s infinite;
+      border-radius: 6px;
+    }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+    .skeleton-kpi { height: 80px; }
+    .skeleton-chart { height: 260px; }
+
+    /* ── ERROR ───────────────────────────────────────── */
+    .error-msg {
+      background: #fff5f5; border: 1px solid #fca5a5; border-radius: 8px;
+      padding: 12px 16px; color: var(--red); font-size: .85rem;
+      margin-bottom: 16px; display: none;
+    }
+    .error-msg.visible { display: block; }
+
+    /* ── FOOTER ──────────────────────────────────────── */
+    .dash-footer {
+      text-align: center; color: var(--ink-soft); font-size: .75rem;
+      padding: 24px 0 16px;
+    }
+
+    /* ── RESPONSIVE ──────────────────────────────────── */
+    @media (max-width: 768px) {
+      .kpi-grid     { grid-template-columns: 1fr; }
+      .chart-row.half { grid-template-columns: 1fr; }
+      .kpi-value    { font-size: 1.4rem; }
+      .dash-title   { display: none; }
+      .dash-meta    { font-size: .72rem; }
+      .dash-body    { padding: 16px 12px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── PIN LOCK ────────────────────────────────────────── -->
+<div id="pin-screen">
+  <p class="logo">🌿 みどりむし</p>
+  <h2>財務ダッシュボード</h2>
+  <div id="pin-form">
+    <input id="pin-input" type="password" inputmode="numeric" maxlength="6"
+           placeholder="PINを入力" autocomplete="off">
+    <p id="pin-error"></p>
+    <button id="pin-submit">ログイン</button>
+    <p id="pin-hint">PIN未設定の場合: 0000</p>
+  </div>
+</div>
+
+<!-- ── HEADER ──────────────────────────────────────────── -->
+<header class="dash-header">
+  <span class="dash-logo">🌿 みどりむし</span>
+  <span class="dash-title">財務ダッシュボード</span>
+  <div class="dash-meta">
+    <span id="mock-badge">モックデータ</span>
+    <span>更新: <span id="last-updated">—</span></span>
+    <button class="refresh-btn" onclick="loadDashboard()">↻ 更新</button>
+  </div>
+</header>
+
+<!-- ── MAIN ────────────────────────────────────────────── -->
+<main class="dash-body">
+  <div class="error-msg" id="error-msg"></div>
+
+  <!-- KPI カード -->
+  <div class="kpi-grid" id="kpi-grid">
+    <div class="kpi-card revenue">
+      <div class="kpi-label">今月の売上</div>
+      <div class="kpi-value" id="kpi-revenue">—</div>
+      <div class="kpi-delta" id="kpi-revenue-delta">—</div>
+    </div>
+    <div class="kpi-card expenses">
+      <div class="kpi-label">今月の支出</div>
+      <div class="kpi-value" id="kpi-expenses">—</div>
+      <div class="kpi-delta" id="kpi-expenses-delta">—</div>
+    </div>
+    <div class="kpi-card profit">
+      <div class="kpi-label">収支差額（利益）</div>
+      <div class="kpi-value" id="kpi-profit">—</div>
+      <div class="kpi-delta" id="kpi-profit-delta">—</div>
+    </div>
+  </div>
+
+  <!-- 月次推移 -->
+  <div class="chart-row full">
+    <div class="chart-card">
+      <div class="chart-card-header">
+        <span class="chart-card-title">月次 売上・支出推移</span>
+        <span class="chart-card-sub" id="monthly-period">過去12ヶ月</span>
+      </div>
+      <div class="chart-wrap tall">
+        <canvas id="monthly-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- 費用内訳 + 事業所別 -->
+  <div class="chart-row half">
+    <div class="chart-card">
+      <div class="chart-card-header">
+        <span class="chart-card-title">費用内訳</span>
+        <span class="chart-card-sub">今月</span>
+      </div>
+      <div class="chart-wrap short">
+        <canvas id="expenses-chart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-card-header">
+        <span class="chart-card-title">事業所別 売上比較</span>
+        <span class="chart-card-sub">今月</span>
+      </div>
+      <div class="chart-wrap short">
+        <canvas id="offices-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- 資金残高 -->
+  <div class="chart-row full">
+    <div class="chart-card">
+      <div class="chart-card-header">
+        <span class="chart-card-title">資金残高推移（口座合計）</span>
+        <span class="chart-card-sub" id="balance-period">—</span>
+      </div>
+      <div class="chart-wrap tall">
+        <canvas id="balance-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="dash-footer">
+    データソース: マネーフォワード クラウド会計 &nbsp;|&nbsp;
+    <a href="/" style="color:var(--green-700)">← コーポレートサイトへ</a>
+  </div>
+</main>
+
+<script>
+/* ══════════════════════════════════════════════════
+   設定（必要に応じて変更）
+══════════════════════════════════════════════════ */
+const CONFIG = {
+  PIN: localStorage.getItem('dash_pin') || '0000',  // 初期PIN: 0000（変更を推奨）
+  API_BASE: '/api/mf',                               // Vercel serverless function
+  REFRESH_INTERVAL_MS: 60 * 60 * 1000,              // 1時間ごとに自動更新
+};
+
+/* ══════════════════════════════════════════════════
+   PIN ロック
+══════════════════════════════════════════════════ */
+(function initPIN() {
+  const screen = document.getElementById('pin-screen');
+  const input  = document.getElementById('pin-input');
+  const error  = document.getElementById('pin-error');
+  const btn    = document.getElementById('pin-submit');
+
+  // セッション中に認証済みなら即スキップ
+  if (sessionStorage.getItem('dash_authed') === '1') {
+    screen.classList.add('hidden');
+    return;
+  }
+
+  function tryLogin() {
+    if (input.value === CONFIG.PIN) {
+      sessionStorage.setItem('dash_authed', '1');
+      screen.classList.add('hidden');
+      loadDashboard();
+    } else {
+      error.textContent = 'PINが違います';
+      input.value = '';
+      input.focus();
+      setTimeout(() => { error.textContent = ''; }, 2000);
+    }
+  }
+
+  btn.addEventListener('click', tryLogin);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
+})();
+
+/* ══════════════════════════════════════════════════
+   モックデータ（APIトークン未設定時 or フォールバック）
+══════════════════════════════════════════════════ */
+const now = new Date();
+const currentYear  = now.getFullYear();
+const currentMonth = now.getMonth(); // 0-indexed
+
+function buildMonthLabels(count) {
+  const labels = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const d = new Date(currentYear, currentMonth - i, 1);
+    labels.push(`${d.getMonth() + 1}月`);
+  }
+  return labels;
+}
+
+const MOCK = {
+  summary: {
+    currentMonth: { revenue: 4850000, expenses: 3120000 },
+    lastMonth:    { revenue: 4210000, expenses: 2980000 },
+  },
+  monthly: {
+    labels: buildMonthLabels(12),
+    revenue:  [3200000, 3800000, 4100000, 3900000, 4500000, 4200000, 3800000, 4100000, 4400000, 4700000, 4210000, 4850000],
+    expenses: [2100000, 2400000, 2800000, 2600000, 3100000, 2900000, 2700000, 2850000, 2950000, 3000000, 2980000, 3120000],
+  },
+  expenses: {
+    labels: ['人件費', '仕入高', '地代家賃', '水道光熱費', '通信費', 'その他'],
+    values: [1800000, 580000, 320000, 145000, 98000, 177000],
+  },
+  offices: {
+    labels: ['本社', '○○事業所', '△△事業所'],
+    revenue:  [2100000, 1650000, 1100000],
+    expenses: [1400000,  980000,  740000],
+  },
+  balance: {
+    labels: buildMonthLabels(7),
+    values: [8200000, 9100000, 9800000, 10200000, 11400000, 12100000, 13300000],
+  },
+};
+
+/* ══════════════════════════════════════════════════
+   データ取得
+══════════════════════════════════════════════════ */
+let isMockMode = false;
+
+async function fetchData(type) {
+  try {
+    const resp = await fetch(`${CONFIG.API_BASE}?type=${type}`, {
+      headers: { 'Cache-Control': 'no-cache' }
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const json = await resp.json();
+    if (json.mock) isMockMode = true;
+    return json.data;
+  } catch (e) {
+    // APIが使えない場合はモックデータにフォールバック
+    isMockMode = true;
+    return MOCK[type];
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   数値フォーマット
+══════════════════════════════════════════════════ */
+const yen = v => '¥' + new Intl.NumberFormat('ja-JP').format(Math.round(v));
+const pct = (cur, prev) => {
+  if (!prev) return null;
+  const diff = ((cur - prev) / prev * 100);
+  return { val: diff, str: (diff >= 0 ? '▲' : '▼') + Math.abs(diff).toFixed(1) + '%' };
+};
+
+function setKPI(id, value, delta, sign) {
+  document.getElementById(id).textContent = yen(value);
+  const deltaEl = document.getElementById(id + '-delta');
+  if (delta) {
+    const isGood = sign === 'up' ? delta.val >= 0 : delta.val < 0;
+    deltaEl.innerHTML = `<span class="${isGood ? 'delta-up' : 'delta-down'}">${delta.str}</span> vs 先月`;
+  } else {
+    deltaEl.textContent = '先月比データなし';
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   Chart.js 共通設定
+══════════════════════════════════════════════════ */
+Chart.defaults.font.family = '"Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif';
+Chart.defaults.font.size = 12;
+Chart.defaults.color = '#4a5a52';
+
+const chartInstances = {};
+
+function destroyChart(id) {
+  if (chartInstances[id]) {
+    chartInstances[id].destroy();
+    delete chartInstances[id];
+  }
+}
+
+/* ── 月次推移（折れ線） */
+function renderMonthlyChart(data) {
+  destroyChart('monthly');
+  const ctx = document.getElementById('monthly-chart').getContext('2d');
+  chartInstances['monthly'] = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: data.labels,
+      datasets: [
+        {
+          label: '売上',
+          data: data.revenue,
+          borderColor: '#2e8b57',
+          backgroundColor: 'rgba(46,139,87,.08)',
+          fill: true,
+          tension: .35,
+          pointRadius: 4,
+          pointHoverRadius: 7,
+          borderWidth: 2.5,
+        },
+        {
+          label: '支出',
+          data: data.expenses,
+          borderColor: '#e55a5a',
+          backgroundColor: 'rgba(229,90,90,.06)',
+          fill: true,
+          tension: .35,
+          pointRadius: 4,
+          pointHoverRadius: 7,
+          borderWidth: 2,
+          borderDash: [6, 3],
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { intersect: false, mode: 'index' },
+      plugins: {
+        legend: { position: 'top', labels: { usePointStyle: true, pointStyleWidth: 10 } },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.dataset.label}: ${yen(ctx.parsed.y)}`
+          }
+        }
+      },
+      scales: {
+        y: {
+          ticks: { callback: v => (v >= 1000000 ? (v/1000000).toFixed(1)+'M' : (v/1000)+'k') },
+          grid: { color: 'rgba(220,231,224,.6)' },
+        },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+/* ── 費用内訳（ドーナツ） */
+function renderExpensesChart(data) {
+  destroyChart('expenses');
+  const ctx = document.getElementById('expenses-chart').getContext('2d');
+  const COLORS = ['#2e8b57','#5b8dd9','#f59e0b','#e55a5a','#a78bfa','#6b7280'];
+  chartInstances['expenses'] = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: data.labels,
+      datasets: [{
+        data: data.values,
+        backgroundColor: COLORS,
+        borderWidth: 2,
+        borderColor: '#fff',
+        hoverOffset: 8,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '62%',
+      plugins: {
+        legend: { position: 'right', labels: { boxWidth: 12, usePointStyle: true } },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.label}: ${yen(ctx.parsed)}`
+          }
+        }
+      },
+    },
+  });
+}
+
+/* ── 事業所別（横棒） */
+function renderOfficesChart(data) {
+  destroyChart('offices');
+  const ctx = document.getElementById('offices-chart').getContext('2d');
+  chartInstances['offices'] = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: data.labels,
+      datasets: [
+        {
+          label: '売上',
+          data: data.revenue,
+          backgroundColor: '#2e8b57',
+          borderRadius: 6,
+          barPercentage: .6,
+        },
+        {
+          label: '支出',
+          data: data.expenses,
+          backgroundColor: '#e55a5a',
+          borderRadius: 6,
+          barPercentage: .6,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      indexAxis: 'y',
+      plugins: {
+        legend: { position: 'top', labels: { usePointStyle: true } },
+        tooltip: {
+          callbacks: { label: ctx => ` ${ctx.dataset.label}: ${yen(ctx.parsed.x)}` }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { callback: v => (v/10000)+'万' },
+          grid: { color: 'rgba(220,231,224,.6)' },
+        },
+        y: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+/* ── 資金残高（エリア折れ線） */
+function renderBalanceChart(data) {
+  destroyChart('balance');
+  const ctx = document.getElementById('balance-chart').getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 0, 240);
+  gradient.addColorStop(0, 'rgba(91,141,217,.18)');
+  gradient.addColorStop(1, 'rgba(91,141,217,0)');
+  chartInstances['balance'] = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: data.labels,
+      datasets: [{
+        label: '残高',
+        data: data.values,
+        borderColor: '#5b8dd9',
+        backgroundColor: gradient,
+        fill: true,
+        tension: .4,
+        pointRadius: 5,
+        pointHoverRadius: 8,
+        borderWidth: 2.5,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: { label: ctx => ` 残高: ${yen(ctx.parsed.y)}` }
+        }
+      },
+      scales: {
+        y: {
+          ticks: { callback: v => (v/10000)+'万円' },
+          grid: { color: 'rgba(220,231,224,.6)' },
+        },
+        x: { grid: { display: false } },
+      },
+    },
+  });
+}
+
+/* ══════════════════════════════════════════════════
+   メインロード処理
+══════════════════════════════════════════════════ */
+async function loadDashboard() {
+  isMockMode = false;
+
+  try {
+    const [summary, monthly, expenses, offices, balance] = await Promise.all([
+      fetchData('summary'),
+      fetchData('monthly'),
+      fetchData('expenses'),
+      fetchData('offices'),
+      fetchData('balance'),
+    ]);
+
+    // KPI
+    const rev  = summary.currentMonth.revenue;
+    const exp  = summary.currentMonth.expenses;
+    const prof = rev - exp;
+    const prevRev  = summary.lastMonth?.revenue;
+    const prevExp  = summary.lastMonth?.expenses;
+    const prevProf = prevRev != null ? prevRev - prevExp : null;
+
+    setKPI('kpi-revenue',  rev,  pct(rev,  prevRev),  'up');
+    setKPI('kpi-expenses', exp,  pct(exp,  prevExp),  'down');
+    setKPI('kpi-profit',   prof, pct(prof, prevProf), 'up');
+
+    // チャート
+    renderMonthlyChart(monthly);
+    renderExpensesChart(expenses);
+    renderOfficesChart(offices);
+    renderBalanceChart(balance);
+
+    // 残高期間ラベル
+    if (balance.labels?.length) {
+      document.getElementById('balance-period').textContent =
+        balance.labels[0] + ' — ' + balance.labels[balance.labels.length - 1];
+    }
+
+    // 更新時刻
+    document.getElementById('last-updated').textContent =
+      new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+
+    // モックバッジ
+    const badge = document.getElementById('mock-badge');
+    if (isMockMode) badge.classList.add('visible');
+    else badge.classList.remove('visible');
+
+  } catch (err) {
+    const el = document.getElementById('error-msg');
+    el.textContent = 'データの読み込みに失敗しました: ' + err.message;
+    el.classList.add('visible');
+  }
+}
+
+/* ══════════════════════════════════════════════════
+   自動更新タイマー
+══════════════════════════════════════════════════ */
+let refreshTimer;
+function scheduleRefresh() {
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(loadDashboard, CONFIG.REFRESH_INTERVAL_MS);
+}
+
+// 認証済みなら即ロード
+if (sessionStorage.getItem('dash_authed') === '1') {
+  loadDashboard();
+  scheduleRefresh();
+}
+</script>
+</body>
+</html>
